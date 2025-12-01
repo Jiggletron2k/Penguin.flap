@@ -1,0 +1,239 @@
+// ------------------------
+// === PENGUIN MOVEMENT ===
+// ------------------------
+
+// penguin stats: position, angle, velocity
+var penguin = { x: 160 - 32, y: 225 - 32, angle: 0, vx: 0, vy: 0 };
+
+var rightFlap = false;
+var leftFlap = false;
+var penguinTime = getTime();
+
+// sinking variables
+var lastFlapTime = getTime();
+var penguinOpacity = 1;
+var penguinScale = 1;
+var targetOpacity = 1;
+var targetScale = 1;
+
+// key presses: A = left flap, D = right flap
+onEvent("gameScreen", "keydown", function(event) {
+  if (event.key == "a") {
+    leftFlap = true;
+    lastFlapTime = getTime();   // reset sink timer
+    targetOpacity = 1;          // aim to recover
+    targetScale = 1;            // aim to recover
+    showElement("leftFlapImg");
+    hideElement("penguinImg");
+    hideElement("rightFlapImg");
+    setTimeout(function() {
+      showElement("penguinImg");
+      hideElement("leftFlapImg");
+    }, 200);
+  } else if (event.key == "d") {
+    rightFlap = true;
+    lastFlapTime = getTime();
+    targetOpacity = 1;
+    targetScale = 1;
+    showElement("rightFlapImg");
+    hideElement("penguinImg");
+    hideElement("leftFlapImg");
+    setTimeout(function() {
+      showElement("penguinImg");
+      hideElement("rightFlapImg");
+    }, 200);
+  }
+});
+
+timedLoop(50, function() {
+  var now = getTime();
+  var dt = (now - penguinTime) / 1000; // time since last update
+  penguinTime = now;
+
+  // flaps rotate penguin and push it forward
+  if (leftFlap) {
+    penguin.angle += 25;
+    var rad = (penguin.angle - 90) * Math.PI / 180;
+    penguin.vx += 100 * Math.cos(rad);
+    penguin.vy += 100 * Math.sin(rad);
+    leftFlap = false;
+  }
+  if (rightFlap) {
+    penguin.angle -= 25;
+    var rad = (penguin.angle - 90) * Math.PI / 180;
+    penguin.vx += 100 * Math.cos(rad);
+    penguin.vy += 100 * Math.sin(rad);
+    rightFlap = false;
+  }
+
+  // move penguin
+  penguin.x += penguin.vx * dt;
+  penguin.y += penguin.vy * dt;
+
+  // slow down over time
+  penguin.vx *= 0.7;
+  penguin.vy *= 0.7;
+
+  // update positions (rotation/scale/opacity handled in SINKING section)
+  setPosition("penguinImg", penguin.x, penguin.y);
+  setPosition("leftFlapImg", penguin.x, penguin.y);
+  setPosition("rightFlapImg", penguin.x, penguin.y);
+});
+
+
+
+
+// ---------------------
+// === FISH MOVEMENT ===
+// ---------------------
+
+// fish images I added in design
+var fishPool = [
+  { id: "fishImg1", inUse: false },
+  { id: "fishImg2", inUse: false },
+  { id: "fishImg3", inUse: false }
+];
+
+var activeFish = [];
+var fishTime = getTime();
+var lastSpawn = getTime();
+
+timedLoop(50, function() {
+  var now = getTime();
+  var dt = (now - fishTime) / 1000;
+  fishTime = now;
+
+  // spawn fish every 1.5s
+  if (now - lastSpawn > 1500) {
+    spawnFish();
+    lastSpawn = now;
+  }
+
+  // move fish
+  for (var i = 0; i < activeFish.length; i++) {
+    var f = activeFish[i];
+
+    if (f.direction === "right") {
+      f.x += f.speed * dt;
+    } else {
+      f.x -= f.speed * dt;
+    }
+
+    // bobbing motion
+    f.y = f.baseY + Math.sin((now - f.startTime) / 400) * f.bobAmp;
+    setPosition(f.id, f.x, f.y);
+
+    // remove fish if off screen
+    if (f.x < -80 || f.x > 400) {
+      hideElement(f.id);
+      for (var j = 0; j < fishPool.length; j++) {
+        if (fishPool[j].id === f.id) {
+          fishPool[j].inUse = false;
+          break;
+        }
+      }
+      activeFish.splice(i, 1);
+      i--;
+    }
+  }
+});
+
+function spawnFish() {
+  // pick a free fish slot
+  var slot = null;
+  for (var i = 0; i < fishPool.length; i++) {
+    if (!fishPool[i].inUse) {
+      slot = fishPool[i];
+      break;
+    }
+  }
+  if (!slot) return;
+
+  // side + direction
+  var startSide = randomNumber(0, 1);
+  var direction = (startSide === 0 ? "right" : "left");
+  var startX = (startSide === 0 ? -70 : 370);
+  var startY = randomNumber(60, 360);
+  var speed = randomNumber(60, 120);
+
+  // flip fish to face direction
+  setStyle(slot.id, "transform: scaleX(" + (direction === "right" ? "1" : "-1") + ");");
+  showElement(slot.id);
+  setPosition(slot.id, startX, startY);
+
+  slot.inUse = true;
+  activeFish.push({
+    id: slot.id,
+    x: startX,
+    y: startY,
+    baseY: startY,
+    speed: speed,
+    direction: direction,
+    startTime: getTime(),
+    bobAmp: randomNumber(2, 6)
+  });
+}
+
+
+
+
+
+// ------------------------------
+// === FISH COLLECTION SYSTEM ===
+// ------------------------------
+
+// score counter
+var fishCurrency = 0;
+
+timedLoop(50, function() {
+  for (var i = 0; i < activeFish.length; i++) {
+    var f = activeFish[i];
+
+    // check if penguin is close to fish
+    if (Math.abs(penguin.x - f.x) < 30 && Math.abs(penguin.y - f.y) < 30) {
+      fishCurrency++; // add 1 to score
+      setText("currencyLabel", "Fish: " + fishCurrency);
+
+      hideElement(f.id);
+
+      // free slot
+      for (var j = 0; j < fishPool.length; j++) {
+        if (fishPool[j].id === f.id) {
+          fishPool[j].inUse = false;
+          break;
+        }
+      }
+
+      // remove from active list
+      activeFish.splice(i, 1);
+      i--;
+    }
+  }
+});
+
+
+
+
+
+// --------------------
+// === SINKING? YES ===
+// --------------------
+
+timedLoop(50, function() {
+  var now = getTime();
+  var timeSinceFlap = (now - lastFlapTime) / 1000;
+
+  if (timeSinceFlap > 3) { // wait 3 seconds before starting fade/shrink
+    targetOpacity = 0.2;   // fade out
+    targetScale = 0.6;     // shrink
+  }
+
+  // ease values toward target
+  penguinOpacity += (targetOpacity - penguinOpacity) * 0.1;
+  penguinScale += (targetScale - penguinScale) * 0.1;
+
+  // apply visuals (rotation handled by penguin.angle)
+  setStyle("penguinImg", "transform: rotate(" + penguin.angle + "deg) scale(" + penguinScale + "); opacity:" + penguinOpacity + ";");
+  setStyle("leftFlapImg", "transform: rotate(" + penguin.angle + "deg) scale(" + penguinScale + "); opacity:" + penguinOpacity + ";");
+  setStyle("rightFlapImg", "transform: rotate(" + penguin.angle + "deg) scale(" + penguinScale + "); opacity:" + penguinOpacity + ";");
+});
